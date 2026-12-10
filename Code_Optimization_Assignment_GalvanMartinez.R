@@ -1,3 +1,4 @@
+#Litzia I. Galvan Martinez
 #Package: rarefun
 #Function: mcc (Matthews Correlation Coefficient)
 #Objective: write a faster version
@@ -182,7 +183,7 @@ summarise_runs <- function(runs) {
 }
 #DEFINITIONS END
 #EQUIVALENCE CHECKS
-# 1. Parts with no randomness must match
+#1.Parts with no randomness must match
 set.seed(1); o <- call_with(func_mcc)
 set.seed(1); f <- call_with(mcc_fast)
 stopifnot(
@@ -193,7 +194,7 @@ stopifnot(
 )
 cat("MCC, confusion matrix, and chi-square p-value match the original.\n")
 
-# 2. Bootstrap parts use different random draws, so compare over repeats
+#2.Bootstrap parts use different random draws, so compare over repeats
 reps <- 30
 grab <- function(fun) t(sapply(seq_len(reps), function(i) {
   r <- call_with(fun)
