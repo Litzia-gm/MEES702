@@ -1,0 +1,56 @@
+---
+title: "Code Optimization and Speed Up"
+subtitle: "Optimizing rarefun::mcc"
+author: "Litzia I. Galvan Martinez"
+date: today
+format: 
+  pdf:
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+# Introduction 
+My given function is `rarefun::mcc()`. This function is the Matthews
+Correlation Coefficient (MCC) between two binary vectors, a chi-square
+test, a bootstrap confidence interval and p-value. The following fast function
+has the objective to optimize and make mcc faster.
+
+```{r}
+#Packages
+library(rarefun)
+library(profvis)
+library(bench)
+library(parallel)
+
+#function
+source("C:/Users/litzi/OneDrive/Desktop/R Basics/MEES702/fast_function.R")
+```
+
+# Baseline Profiling
+```{r}
+#Generating the data
+set.seed(500)
+x = sample(c(0,1), size = 3000, replace = TRUE)
+y = sample(c(0,1), size = 3000, replace = TRUE)
+#Profvis to check the baseline and look for bottlenecks
+profvis::profvis(fast(x, y, positive_class = 1))
+```
+
+# Optimization
+
+# Equivalence
+
+# Edge-case Tests
+
+# Benchmarks
+
+# Conclusion
+Code optimization was used to speed up mcc function.
+
+
+# Appendix Section
+AI assistance (ChatGPT and Claude) was used during the development of this assignment to:
+Simplify assignment instructions, better understand deliverable, explain the math behind the
+Matthews Correlation Coefficient (MCC), understanding errors in the code,
+Explain R Studio symbols and concepts such as bootstrap, support troubleshooting, and explain concepts of code optimization.
