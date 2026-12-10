@@ -4,7 +4,7 @@ subtitle: "Optimizing rarefun::mcc"
 author: "Litzia I. Galvan Martinez"
 date: today
 format: 
-  pdf:
+  html:
     toc: true
 execute:
   warning: false
@@ -25,6 +25,143 @@ library(parallel)
 
 #function
 source("C:/Users/litzi/OneDrive/Desktop/R Basics/MEES702/fast_function.R")
+#Original source with one modification for integer overflow
+original = function (x, y, positive_class = NULL, bootstrap_reps = 999, 
+          confidence = 0.95, ts = FALSE, l = 5, sim = "fixed", ...) 
+{
+  x_name <- deparse(substitute(x))
+  y_name <- deparse(substitute(y))
+  calculate_mcc_from_counts <- function(counts) {
+    TP <- as.numeric(counts[1])
+    FN <- as.numeric(counts[2])
+    FP <- as.numeric(counts[3])
+    TN <- as.numeric(counts[4])
+    numerator <- TP * TN - FP * FN
+    denominator_parts <- c(TP + FP, TP + FN, TN + FP, TN + 
+                             FN)
+    if (any(denominator_parts == 0)) {
+      return(0)
+    }
+    denominator <- sqrt(prod(denominator_parts))
+    numerator/denominator
+  }
+  encode_pair_codes <- function(x_binary, y_binary) {
+    4L - (2L * as.integer(x_binary)) - as.integer(y_binary)
+  }
+  build_confusion_matrix <- function(counts, ordered_levels, 
+                                     xname, yname) {
+    dimnames_list <- list(ordered_levels, ordered_levels)
+    names(dimnames_list) <- c(xname, yname)
+    matrix(counts, nrow = 2, byrow = TRUE, dimnames = dimnames_list)
+  }
+  calculate_bootstrap_mcc <- function(data) {
+    counts <- tabulate(as.integer(data), nbins = 4L)
+    calculate_mcc_from_counts(counts)
+  }
+  if (length(x) != length(y)) {
+    stop("Input vectors 'x' and 'y' must have the same length.")
+  }
+  if (length(x) == 0) {
+    stop("Input vectors must not be empty.")
+  }
+  unique_values <- sort(unique(c(as.character(x), as.character(y))))
+  if (length(unique_values) < 2) {
+    warning("Only one class is present in the data. MCC and related stats cannot be calculated.")
+    return(list(confusion_matrix = NA, chi_square_test = NA, 
+                mcc = NA, mcc_bootstrap_pv = NA, mcc_bootstrap_ci = NA, 
+                mcc_bootstrap_reps = bootstrap_reps, positive_class = if (!is.null(positive_class)) positive_class else unique_values[1], 
+                confidence = confidence, ts = ts))
+  }
+  if (length(unique_values) > 2) {
+    warning(paste("Data contains more than two unique values (must be binary):", 
+                  paste(unique_values, collapse = ", ")))
+  }
+  if (length(unique(x)) > 2) {
+    stop("'x' vector must be binary (contain at most two unique values).")
+  }
+  if (!is.logical(ts) || length(ts) != 1) {
+    stop("`ts` must be a single logical value (TRUE or FALSE).")
+  }
+  if (!is.numeric(bootstrap_reps) || length(bootstrap_reps) != 
+      1 || bootstrap_reps < 0 || bootstrap_reps != round(bootstrap_reps)) {
+    stop("`bootstrap_reps` must be a single non-negative integer.")
+  }
+  if (!is.numeric(confidence) || length(confidence) != 1 || 
+      confidence <= 0 || confidence >= 1) {
+    stop("`confidence` must be a single numeric value between 0 and 1 (0 < confidence < 1).")
+  }
+  if (bootstrap_reps > 0 && !requireNamespace("boot", quietly = TRUE)) {
+    stop("Package 'boot' is required for bootstrapping. Please install it using install.packages('boot').")
+  }
+  if (is.null(positive_class)) {
+    if (is.logical(x)) {
+      positive_class <- TRUE
+    }
+    else if (is.numeric(x) && all(x %in% c(0, 1))) {
+      positive_class <- 1
+    }
+    else {
+      positive_class <- unique_values[2]
+    }
+    warning(paste("No positive_class specified. Inferred positive class:", 
+                  positive_class))
+  }
+  positive_class <- as.character(positive_class)
+  negative_class <- unique_values[unique_values != positive_class][1]
+  ordered_levels <- c(positive_class, negative_class)
+  x_binary <- as.character(x) == positive_class
+  y_binary <- as.character(y) == positive_class
+  pair_codes <- encode_pair_codes(x_binary, y_binary)
+  conf_counts <- tabulate(pair_codes, nbins = 4L)
+  conf_matrix <- build_confusion_matrix(conf_counts, ordered_levels, 
+                                        x_name, y_name)
+  if (any(rowSums(conf_matrix) == 0) || any(colSums(conf_matrix) == 
+                                            0)) {
+    warning("The confusion matrix has a row or column with all zeros. MCC is undefined and returned as NA.")
+    return(list(confusion_matrix = conf_matrix, chi_square_test = NA, 
+                mcc = NA, mcc_bootstrap_pv = NA, mcc_bootstrap_ci = NA, 
+                mcc_bootstrap_reps = bootstrap_reps, positive_class = positive_class, 
+                confidence = confidence, ts = ts))
+  }
+  observed_mcc <- calculate_mcc_from_counts(conf_counts)
+  chi_test <- chisq.test(conf_matrix, correct = TRUE)
+  bootstrap_p_val <- CI <- NA
+  if (bootstrap_reps > 0) {
+    if (ts) {
+      boot_out <- boot::tsboot(pair_codes, statistic = calculate_bootstrap_mcc, 
+                               R = bootstrap_reps, l = l, sim = sim, ...)
+      mcc_boot_dist <- boot_out$t
+    }
+    else {
+      boot_counts <- rmultinom(bootstrap_reps, size = length(pair_codes), 
+                               prob = conf_counts/sum(conf_counts))
+    #Changing to counteract integer overflow
+      TP <- as.numeric(boot_counts[1, ])
+      FN <- as.numeric(boot_counts[2, ])
+      FP <- as.numeric(boot_counts[3, ])
+      TN <- as.numeric(boot_counts[4, ])
+      denominator <- sqrt((TP + FP) * (TP + FN) * (TN + 
+                                                     FP) * (TN + FN))
+      mcc_boot_dist <- ifelse(denominator == 0, 0, (TP * 
+                                                      TN - FP * FN)/denominator)
+    }
+    pval_precision <- 1/bootstrap_reps
+    alpha_seq <- seq(pval_precision, 1 - pval_precision, 
+                     pval_precision)
+    bounds <- cbind(quantile(mcc_boot_dist, probs = alpha_seq/2), 
+                    quantile(mcc_boot_dist, probs = 1 - alpha_seq/2))
+    bootstrap_p_val <- alpha_seq[which.min(0 >= bounds[, 
+                                                       1] & 0 <= bounds[, 2])]
+    CI <- quantile(mcc_boot_dist, probs = c((1 - confidence)/2, 
+                                            1 - (1 - confidence)/2))
+  }
+  list(confusion_matrix = conf_matrix, chi_square_test = chi_test, 
+       mcc = observed_mcc, mcc_bootstrap_pv = bootstrap_p_val, 
+       mcc_bootstrap_ci = CI, mcc_bootstrap_reps = bootstrap_reps, 
+       positive_class = positive_class, confidence = confidence, 
+       ts = ts)
+}
+
 ```
 
 # Baseline Profiling
@@ -34,12 +171,161 @@ set.seed(500)
 x = sample(c(0,1), size = 3000, replace = TRUE)
 y = sample(c(0,1), size = 3000, replace = TRUE)
 #Profvis to check the baseline and look for bottlenecks
-profvis::profvis(fast(x, y, positive_class = 1))
+profvis::profvis(original(x, y, positive_class = 1))
 ```
 
 # Optimization
+```{r}
+#Fast Function with modification
+fast = function (x, y, positive_class = NULL, bootstrap_reps = 999, 
+          confidence = 0.95, ts = FALSE, l = 5, sim = "fixed", ...) 
+{
+  x_name <- deparse(substitute(x))
+  y_name <- deparse(substitute(y))
+  calculate_mcc_from_counts <- function(counts) {
+    TP <- as.numeric(counts[1])
+    FN <- as.numeric(counts[2])
+    FP <- as.numeric(counts[3])
+    TN <- as.numeric(counts[4])
+    numerator <- TP * TN - FP * FN
+    denominator_parts <- c(TP + FP, TP + FN, TN + FP, TN + 
+                             FN)
+    if (any(denominator_parts == 0)) {
+      return(0)
+    }
+    denominator <- sqrt(prod(denominator_parts))
+    numerator/denominator
+  }
+  encode_pair_codes <- function(x_binary, y_binary) {
+    4L - (2L * as.integer(x_binary)) - as.integer(y_binary)
+  }
+  build_confusion_matrix <- function(counts, ordered_levels, 
+                                     xname, yname) {
+    dimnames_list <- list(ordered_levels, ordered_levels)
+    names(dimnames_list) <- c(xname, yname)
+    matrix(counts, nrow = 2, byrow = TRUE, dimnames = dimnames_list)
+  }
+  calculate_bootstrap_mcc <- function(data) {
+    counts <- tabulate(as.integer(data), nbins = 4L)
+    calculate_mcc_from_counts(counts)
+  }
+  if (length(x) != length(y)) {
+    stop("Input vectors 'x' and 'y' must have the same length.")
+  }
+  if (length(x) == 0) {
+    stop("Input vectors must not be empty.")
+  }
+  unique_values <- sort(unique(c(as.character(x), as.character(y))))
+  if (length(unique_values) < 2) {
+    warning("Only one class is present in the data. MCC and related stats cannot be calculated.")
+    return(list(confusion_matrix = NA, chi_square_test = NA, 
+                mcc = NA, mcc_bootstrap_pv = NA, mcc_bootstrap_ci = NA, 
+                mcc_bootstrap_reps = bootstrap_reps, positive_class = if (!is.null(positive_class)) positive_class else unique_values[1], 
+                confidence = confidence, ts = ts))
+  }
+  if (length(unique_values) > 2) {
+    warning(paste("Data contains more than two unique values (must be binary):", 
+                  paste(unique_values, collapse = ", ")))
+  }
+  if (length(unique(x)) > 2) {
+    stop("'x' vector must be binary (contain at most two unique values).")
+  }
+  if (!is.logical(ts) || length(ts) != 1) {
+    stop("`ts` must be a single logical value (TRUE or FALSE).")
+  }
+  if (!is.numeric(bootstrap_reps) || length(bootstrap_reps) != 
+      1 || bootstrap_reps < 0 || bootstrap_reps != round(bootstrap_reps)) {
+    stop("`bootstrap_reps` must be a single non-negative integer.")
+  }
+  if (!is.numeric(confidence) || length(confidence) != 1 || 
+      confidence <= 0 || confidence >= 1) {
+    stop("`confidence` must be a single numeric value between 0 and 1 (0 < confidence < 1).")
+  }
+  if (bootstrap_reps > 0 && !requireNamespace("boot", quietly = TRUE)) {
+    stop("Package 'boot' is required for bootstrapping. Please install it using install.packages('boot').")
+  }
+  if (is.null(positive_class)) {
+    if (is.logical(x)) {
+      positive_class <- TRUE
+    }
+    else if (is.numeric(x) && all(x %in% c(0, 1))) {
+      positive_class <- 1
+    }
+    else {
+      positive_class <- unique_values[2]
+    }
+    warning(paste("No positive_class specified. Inferred positive class:", 
+                  positive_class))
+  }
+  positive_class <- as.character(positive_class)
+  negative_class <- unique_values[unique_values != positive_class][1]
+  ordered_levels <- c(positive_class, negative_class)
+  x_binary <- as.character(x) == positive_class
+  y_binary <- as.character(y) == positive_class
+  pair_codes <- encode_pair_codes(x_binary, y_binary)
+  conf_counts <- tabulate(pair_codes, nbins = 4L)
+  conf_matrix <- build_confusion_matrix(conf_counts, ordered_levels, 
+                                        x_name, y_name)
+  if (any(rowSums(conf_matrix) == 0) || any(colSums(conf_matrix) == 
+                                            0)) {
+    warning("The confusion matrix has a row or column with all zeros. MCC is undefined and returned as NA.")
+    return(list(confusion_matrix = conf_matrix, chi_square_test = NA, 
+                mcc = NA, mcc_bootstrap_pv = NA, mcc_bootstrap_ci = NA, 
+                mcc_bootstrap_reps = bootstrap_reps, positive_class = positive_class, 
+                confidence = confidence, ts = ts))
+  }
+  observed_mcc <- calculate_mcc_from_counts(conf_counts)
+  chi_test <- chisq.test(conf_matrix, correct = TRUE)
+  bootstrap_p_val <- CI <- NA
+  if (bootstrap_reps > 0) {
+    if (ts) {
+      boot_out <- boot::tsboot(pair_codes, statistic = calculate_bootstrap_mcc, 
+                               R = bootstrap_reps, l = l, sim = sim, ...)
+      mcc_boot_dist <- boot_out$t
+    }
+    else {
+      boot_counts <- rmultinom(bootstrap_reps, size = length(pair_codes), 
+                               prob = conf_counts/sum(conf_counts))
+      TP <- as.numeric(boot_counts[1, ])
+      FN <- as.numeric(boot_counts[2, ])
+      FP <- as.numeric(boot_counts[3, ])
+      TN <- as.numeric(boot_counts[4, ])
+      denominator <- sqrt((TP + FP) * (TP + FN) * (TN + 
+                                                     FP) * (TN + FN))
+      mcc_boot_dist <- ifelse(denominator == 0, 0, (TP * 
+                                                      TN - FP * FN)/denominator)
+    }
+    pval_precision <- 1/bootstrap_reps
+    alpha_seq <- seq(pval_precision, 1 - pval_precision, 
+                     pval_precision)
+    bounds <- cbind(quantile(mcc_boot_dist, probs = alpha_seq/2), 
+                    quantile(mcc_boot_dist, probs = 1 - alpha_seq/2))
+    bootstrap_p_val <- alpha_seq[which.min(0 >= bounds[, 
+                                                       1] & 0 <= bounds[, 2])]
+    CI <- quantile(mcc_boot_dist, probs = c((1 - confidence)/2, 
+                                            1 - (1 - confidence)/2))
+  }
+  list(confusion_matrix = conf_matrix, chi_square_test = chi_test, 
+       mcc = observed_mcc, mcc_bootstrap_pv = bootstrap_p_val, 
+       mcc_bootstrap_ci = CI, mcc_bootstrap_reps = bootstrap_reps, 
+       positive_class = positive_class, confidence = confidence, 
+       ts = ts)
+}
+
+```
 
 # Equivalence
+```{r}
+#Fast
+set.seed(500)
+c = fast(x, y)
+#ORIGINAL
+set.seed(500)
+b = original(x, y)
+
+all.equal(b, c)
+#Result was true after this test.
+```
 
 # Edge-case Tests
 
