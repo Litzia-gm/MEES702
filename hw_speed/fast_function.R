@@ -11,8 +11,30 @@ x = sample(c(0,1), size = 3000, replace = TRUE)
 y = sample(c(0,1), size = 3000, replace = TRUE)
 #Profvis to check the baseline and look for bottlenecks
 profvis::profvis(fast(x, y, positive_class = 1))
+#FIRST COMMIT- done.
+#bottleneck diagnosis
+fast(x, y, positive_class = 1, ts = TRUE)
+#Testing bottleneck
+bench::mark(
+  CPU1  = fast(x, y, positive_class = 1, ts = TRUE, bootstrap_reps = 1500),
+  CPU4 = fast(x, y, positive_class = 1, ts = TRUE, bootstrap_reps = 1500,
+                   parallel = "snow", ncpus = 4),
+  iterations = 5, check = FALSE
+)
+
+#Equivalence & Defensive Edge-Case Testing
+#Fast
+set.seed(500)
+c = fast(x, y)
+#ORIGINAL
+set.seed(500)
+b = original(x, y)
+
+all.equal(b, c)
+#Result was true after this test.
+
 #running function
-fast = function (x, y, positive_class = NULL, bootstrap_reps = 999, 
+fast = function (x, y, positive_class = NULL, bootstrap_reps = 1500, 
           confidence = 0.95, ts = FALSE, l = 5, sim = "fixed", ...) 
 {
   x_name <- deparse(substitute(x))
