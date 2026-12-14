@@ -11,7 +11,11 @@ x = sample(c(0,1), size = 100000, replace = TRUE)
 y = sample(c(0,1), size = 100000, replace = TRUE)
 #Profvis to check the baseline and look for bottlenecks
 profvis::profvis(fast(x, y, positive_class = 1))
-
+#Checking for NAs
+x = c(x, NA)
+y = c(NA, y)
+#run function
+fast(x, y)
 #FIRST COMMIT- done.
 #bottleneck diagnosis
 fast(x, y, positive_class = 1, ts = TRUE)
@@ -28,12 +32,13 @@ bench::mark(
 #Equivalence & Defensive Edge-Case Testing
 #Fast
 set.seed(500)
-c = fast(x, y)
+fast1 = fast(x, y)
 #ORIGINAL
 set.seed(500)
-b = original(x, y)
+original1 = original(x, y)
 
-all.equal(b, c)
+#running both functions to check output differences
+all.equal(fast1, original1)
 #Result was true after this test.
 
 #running function
@@ -82,13 +87,18 @@ fast = function (x, y, positive_class = NULL, bootstrap_reps = 1500,
                 mcc = NA, mcc_bootstrap_pv = NA, mcc_bootstrap_ci = NA, 
                 mcc_bootstrap_reps = bootstrap_reps, positive_class = if (!is.null(positive_class)) positive_class else unique_values[1], 
                 confidence = confidence, ts = ts))
+#NA Check was added for x and y values.
   }
-  if (length(unique_values) > 2) {
-    warning(paste("Data contains more than two unique values (must be binary):", 
-                  paste(unique_values, collapse = ", ")))
-  }
-  if (length(unique(x)) > 2) {
-    stop("'x' vector must be binary (contain at most two unique values).")
+  if (anyNA(x) || anyNA(y)) { stop("NA values found at positions: ", 
+                                 paste(which(is.na(x) | is.na(y)), collapse = ", "))
+#Redundant line of code was removed "Data contains more than two unique values..."
+}
+if (length(unique(x)) > 2) {
+  stop("'x' vector must be binary (contain at most two unique values).")
+#Check for Y was added for more than two values.  
+}
+  if (length(unique(y)) > 2) {
+    stop("'y' vector must be binary (contain at most two unique values).")
   }
   if (!is.logical(ts) || length(ts) != 1) {
     stop("`ts` must be a single logical value (TRUE or FALSE).")
