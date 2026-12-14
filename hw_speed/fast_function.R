@@ -7,14 +7,17 @@ library(datasets)
 #dataset to compare
 #Generating the data
 set.seed(500)
-x = sample(c(0,1), size = 3000, replace = TRUE)
-y = sample(c(0,1), size = 3000, replace = TRUE)
+x = sample(c(0,1), size = 100000, replace = TRUE)
+y = sample(c(0,1), size = 100000, replace = TRUE)
 #Profvis to check the baseline and look for bottlenecks
 profvis::profvis(fast(x, y, positive_class = 1))
+
 #FIRST COMMIT- done.
 #bottleneck diagnosis
 fast(x, y, positive_class = 1, ts = TRUE)
 #Testing bottleneck
+#profvis looks for the bottleneck
+#benchmark allows to compare the speed.
 bench::mark(
   CPU1  = fast(x, y, positive_class = 1, ts = TRUE, bootstrap_reps = 1500),
   CPU4 = fast(x, y, positive_class = 1, ts = TRUE, bootstrap_reps = 1500,
@@ -35,7 +38,7 @@ all.equal(b, c)
 
 #running function
 fast = function (x, y, positive_class = NULL, bootstrap_reps = 1500, 
-          confidence = 0.95, ts = FALSE, l = 5, sim = "fixed", ...) 
+          confidence = 0.95, ts = FALSE, l = 5, sim = "fixed", ...)
 {
   x_name <- deparse(substitute(x))
   y_name <- deparse(substitute(y))
@@ -152,13 +155,16 @@ fast = function (x, y, positive_class = NULL, bootstrap_reps = 1500,
       mcc_boot_dist <- ifelse(denominator == 0, 0, (TP * 
                                                       TN - FP * FN)/denominator)
     }
+#Lower and upper bounds were computed in a single quantile() call, with
+#names = FALSE addition helped to make things faster, skipping labels not being used.
     pval_precision <- 1/bootstrap_reps
     alpha_seq <- seq(pval_precision, 1 - pval_precision, 
                      pval_precision)
-    bounds <- cbind(quantile(mcc_boot_dist, probs = alpha_seq/2), 
-                    quantile(mcc_boot_dist, probs = 1 - alpha_seq/2))
-    bootstrap_p_val <- alpha_seq[which.min(0 >= bounds[, 
-                                                       1] & 0 <= bounds[, 2])]
+    n_a <- length(alpha_seq)
+    q <- quantile(mcc_boot_dist, c(alpha_seq / 2, 1 - alpha_seq / 2), names = FALSE)
+    outside <- q[seq_len(n_a)] > 0 | q[n_a + seq_len(n_a)] < 0
+    bootstrap_p_val <- if (any(outside)) alpha_seq[which.max(outside)] else 1
+    
     CI <- quantile(mcc_boot_dist, probs = c((1 - confidence)/2, 
                                             1 - (1 - confidence)/2))
   }
