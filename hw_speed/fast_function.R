@@ -14,7 +14,7 @@ profvis::profvis(fast(x, y, positive_class = 1))
 #Checking for NAs
 x = c(x, NA)
 y = c(NA, y)
-#run function
+#run function with NA values.
 fast(x, y)
 #FIRST COMMIT- done.
 #bottleneck diagnosis
@@ -79,6 +79,10 @@ fast = function (x, y, positive_class = NULL, bootstrap_reps = 1500,
   }
   if (length(x) == 0) {
     stop("Input vectors must not be empty.")
+  #New warning: If sample size is <34, then Chi-squared approximation may be incorrect.
+  }
+  if (length(x) <34 || length(y) <34) {
+    warning("If sample size is <34, then Chi-squared approximation may be incorrect")
   }
   unique_values <- sort(unique(c(as.character(x), as.character(y))))
   if (length(unique_values) < 2) {
