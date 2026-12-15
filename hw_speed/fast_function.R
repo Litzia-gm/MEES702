@@ -1,3 +1,6 @@
+#Litzia I. Galvan Martinez
+#target function: MCC, Package: rarefun
+#Objective: To optimize and speed up MCC function 
 #Fast function based on the source code (mcc)
 #bootstrap parallel with this fast function
 #compare the speed with benchmark
